@@ -1,0 +1,375 @@
+
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Administración de Negocios — POS (App)</title>
+  <style>
+    :root{
+      --bg:#f3f4f6; --card:#fff; --primary:#0f172a; --accent:#0ea5a4;
+      --muted:#6b7280; --danger:#dc2626;
+    }
+    *{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;}
+    body{margin:0;background:var(--bg);color:var(--primary);padding:16px;}
+    .app{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:2fr 1fr;gap:16px;}
+    header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:8px;align-items:center;}
+    button{cursor:pointer;border:0;background:var(--accent);color:white;padding:8px 10px;border-radius:8px;font-weight:600}
+    button.ghost{background:transparent;color:var(--primary);border:1px solid rgba(15,23,42,0.08);padding:8px 10px}
+    .panel{background:var(--card);padding:12px;border-radius:10px;box-shadow:0 1px 4px rgba(2,6,23,0.06)}
+    .products{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+    .prod{background:#f8fafc;padding:10px;border-radius:8px;display:flex;flex-direction:column;justify-content:space-between;height:100px;cursor:pointer;transition:transform .08s}
+    .prod:active{transform:scale(.995)}
+    .prod .name{font-weight:700}
+    .prod .cat{font-size:12px;color:var(--muted)}
+    .prod .price{font-weight:700;text-align:right}
+    .ticket{display:flex;flex-direction:column;height:70vh}
+    .ticket .items{flex:1;overflow:auto;margin-top:8px}
+    .ticket table{width:100%;border-collapse:collapse}
+    .ticket td{padding:6px;border-bottom:1px dashed #eee}
+    .ticket .total{font-size:20px;font-weight:800;text-align:right}
+    .small{font-size:13px;color:var(--muted)}
+    .controls-row{display:flex;gap:8px;margin-bottom:8px}
+    input[type=number],input[type=text],select{padding:8px;border-radius:8px;border:1px solid #e6e9ef}
+    .manager{display:flex;gap:8px;flex-direction:column}
+    .manager-list{max-height:32vh;overflow:auto}
+    .manager-row{display:flex;gap:8px;align-items:center;padding:6px;border-bottom:1px solid #f1f5f9}
+    .badge{background:#eef2ff;padding:4px 8px;border-radius:999px;font-weight:700;color:#3730a3;font-size:12px}
+    .muted{color:var(--muted)}
+    .actions{display:flex;gap:6px}
+    .btn-red{background:var(--danger);padding:6px 8px;border-radius:8px;color:white}
+    @media(max-width:900px){ .app{grid-template-columns:1fr; } .ticket{height:auto} }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Administración de Negocios — Punto de Venta (POS)</h1>
+      <div class="controls small">
+        <div id="status" class="muted">Cargando...</div>
+        <button id="exportCSV" class="ghost">Exportar ventas</button>
+        <button id="resetData" class="ghost">Reiniciar datos</button>
+      </div>
+    </header>
+
+    <!-- LEFT: Products / POS -->
+    <section class="panel">
+      <div class="controls-row">
+        <select id="categoryFilter"><option>Todas</option></select>
+        <input id="search" placeholder="Buscar producto..." />
+        <button id="clearFilters" class="ghost">Limpiar</button>
+        <div style="flex:1"></div>
+        <button id="openManager" class="ghost">Gestionar productos</button>
+      </div>
+
+      <div id="products" class="products" aria-live="polite"></div>
+
+      <div style="margin-top:10px" class="small muted">Click en un producto para añadir al ticket. Usa el gestor para editar el catálogo.</div>
+    </section>
+
+    <!-- RIGHT: Ticket -->
+    <aside class="panel ticket">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div class="small muted">Ticket</div>
+          <div id="orderCount" style="font-weight:700">0 items</div>
+        </div>
+        <div class="badge" id="todayTotal">$0</div>
+      </div>
+
+      <div class="items" id="cartItems">
+        <div class="muted" style="padding:12px;text-align:center">El carrito está vacío</div>
+      </div>
+
+      <div style="margin-top:8px">
+        <label class="small muted">Notas</label>
+        <input id="notes" placeholder="ej. para llevar, sin azúcar" />
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+        <div style="flex:1">
+          <label class="small muted">Descuento %</label>
+          <input id="discount" type="number" min="0" max="100" value="0" />
+        </div>
+        <div style="flex:1">
+          <label class="small muted">Método</label>
+          <select id="method"><option>Efectivo</option><option>Tarjeta</option><option>Transferencia</option></select>
+        </div>
+      </div>
+
+      <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div class="small muted">Subtotal</div>
+          <div id="subtotal" style="font-weight:700">$0</div>
+        </div>
+        <div>
+          <div class="small muted">Total</div>
+          <div id="total" class="total">$0</div>
+        </div>
+      </div>
+
+      <div style="margin-top:10px;display:flex;gap:8px">
+        <button id="pay" style="flex:1">Pagar</button>
+        <button id="clear" class="ghost">Limpiar</button>
+      </div>
+
+      <div style="margin-top:8px" class="small muted">Atajos: Esc = limpiar · f = buscar</div>
+    </aside>
+
+    <!-- Manager Modal (simple inline) -->
+    <div id="manager" class="panel manager" style="display:none;grid-column:1/-1;margin-top:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3 style="margin:0">Gestor de productos</h3>
+        <div>
+          <button id="closeManager" class="ghost">Cerrar</button>
+        </div>
+      </div>
+
+      <form id="pmForm" style="display:flex;gap:8px;margin-top:8px">
+        <input id="pName" placeholder="Nombre producto" required />
+        <input id="pPrice" placeholder="Precio" type="number" min="0" required />
+        <input id="pCat" placeholder="Categoría" />
+        <input type="hidden" id="pId" />
+        <button type="submit">Guardar</button>
+        <button type="button" id="newProd" class="ghost">Nuevo</button>
+      </form>
+
+      <div class="manager-list" id="managerList" style="margin-top:8px"></div>
+    </div>
+
+  </div>
+
+<script>
+(function(){
+  // --- Data and persistence
+  const sampleProducts = [
+    {id:uid(),name:'Café Americano',price:25,category:'Café'},
+    {id:uid(),name:'Cappuccino',price:40,category:'Café'},
+    {id:uid(),name:'Latte',price:45,category:'Café'},
+    {id:uid(),name:'Espresso',price:30,category:'Café'},
+    {id:uid(),name:'Frappé',price:55,category:'Frío'},
+    {id:uid(),name:'Té',price:20,category:'Bebida'},
+    {id:uid(),name:'Pan de queso',price:18,category:'Pan'},
+    {id:uid(),name:'Pastelito',price:28,category:'Postre'}
+  ];
+  const LS_KEY = 'cafe_pos_app_v1';
+  let state = { products:[], cart:[], sales:[] , notes:'', discount:0 };
+
+  // DOM
+  const el = id=>document.getElementById(id);
+  const productsEl = el('products'), cartEl = el('cartItems'), subtotalEl = el('subtotal'), totalEl = el('total'),
+        countEl = el('orderCount'), todayTotalEl = el('todayTotal'), notesEl = el('notes'), discountEl = el('discount'),
+        methodEl = el('method'), statusEl = el('status'), searchEl = el('search'), categoryFilterEl = el('categoryFilter');
+
+  function uid(){ return Math.random().toString(36).slice(2,9); }
+
+  // load
+  function load(){
+    const raw = localStorage.getItem(LS_KEY);
+    if(raw){
+      try{ state = JSON.parse(raw); }
+      catch(e){ console.error(e); state = { products:sampleProducts, cart:[], sales:[] }; }
+    } else {
+      state = { products:sampleProducts, cart:[], sales:[] , notes:'', discount:0 };
+      save();
+    }
+  }
+  function save(){ localStorage.setItem(LS_KEY, JSON.stringify(state)); render(); }
+
+  // UI rendering
+  function renderProducts(){
+    // categories
+    const cats = ['Todas',...new Set(state.products.map(p=>p.category||'General'))];
+    categoryFilterEl.innerHTML = cats.map(c=>`<option>${c}</option>`).join('');
+    const q = searchEl.value.trim().toLowerCase();
+    const cat = categoryFilterEl.value || 'Todas';
+    const filtered = state.products.filter(p=>{
+      if(cat!=='Todas' && p.category !== cat) return false;
+      if(!q) return true;
+      return p.name.toLowerCase().includes(q);
+    });
+    if(!filtered.length) productsEl.innerHTML = '<div class="muted" style="padding:12px">No hay productos</div>';
+    else productsEl.innerHTML = filtered.map(p=>`
+      <div class="prod" data-id="${p.id}">
+        <div>
+          <div class="name">${escape(p.name)}</div>
+          <div class="cat">${escape(p.category||'')}</div>
+        </div>
+        <div class="price">$${num(p.price)}</div>
+      </div>
+    `).join('');
+    // attach handlers
+    productsEl.querySelectorAll('.prod').forEach(el=>{
+      el.onclick = ()=> addToCart(el.dataset.id);
+    });
+  }
+
+  function renderCart(){
+    const cart = state.cart;
+    if(!cart.length){ cartEl.innerHTML = '<div class="muted" style="padding:12px;text-align:center">El carrito está vacío</div>'; countEl.innerText='0 items'; updateTotals(); return; }
+    cartEl.innerHTML = '<table><tbody>' + cart.map((it,idx)=>`
+      <tr>
+        <td style="width:56%">${escape(it.product.name)}</td>
+        <td style="width:12%;text-align:right"><input type="number" data-i="${idx}" min="1" value="${it.qty}" style="width:60px;padding:6px;border-radius:6px;border:1px solid #eee" /></td>
+        <td style="width:20%;text-align:right">$${num(it.product.price * it.qty)}</td>
+        <td style="width:12%;text-align:right"><button data-del="${idx}" class="ghost">X</button></td>
+      </tr>
+    `).join('') + '</tbody></table>';
+    // qty handlers
+    cartEl.querySelectorAll('input[type=number]').forEach(inp=> inp.onchange = e=>{
+      const i = Number(inp.dataset.i); const v = Math.max(1,Number(inp.value)||1);
+      state.cart[i].qty = v; save();
+    });
+    cartEl.querySelectorAll('button[data-del]').forEach(btn=> btn.onclick = ()=>{
+      const i = Number(btn.dataset.del); state.cart.splice(i,1); save();
+    });
+    countEl.innerText = `${cart.reduce((s,it)=>s+it.qty,0)} items`;
+    updateTotals();
+  }
+
+  function updateTotals(){
+    const subtotal = state.cart.reduce((s,it)=>s + it.product.price*it.qty,0);
+    const disc = Number(discountEl.value)||0;
+    const discAmt = subtotal * disc / 100;
+    const total = subtotal - discAmt;
+    subtotalEl.innerText = `$${num(subtotal)}`;
+    totalEl.innerText = `$${num(total)}`;
+    todayTotalEl.innerText = `$${num(totalToday())}`;
+  }
+
+  function renderManager(){
+    const list = el('managerList');
+    list.innerHTML = state.products.map(p=>`
+      <div class="manager-row">
+        <div style="flex:1">
+          <div style="font-weight:700">${escape(p.name)}</div>
+          <div class="small muted">${escape(p.category||'')}</div>
+        </div>
+        <div style="width:90px;text-align:right">$${num(p.price)}</div>
+        <div class="actions" style="margin-left:8px">
+          <button data-edit="${p.id}" class="ghost">Editar</button>
+          <button data-del="${p.id}" class="btn-red">Eliminar</button>
+        </div>
+      </div>
+    `).join('');
+    list.querySelectorAll('button[data-edit]').forEach(b=> b.onclick = ()=>{
+      const id = b.dataset.edit; const p = state.products.find(x=>x.id===id);
+      el('pId').value = p.id; el('pName').value = p.name; el('pPrice').value = p.price; el('pCat').value = p.category || '';
+      window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'});
+    });
+    list.querySelectorAll('button[data-del]').forEach(b=> b.onclick = ()=>{
+      if(!confirm('Eliminar producto?')) return;
+      const id = b.dataset.del; state.products = state.products.filter(x=>x.id!==id);
+      // remove from cart
+      state.cart = state.cart.filter(it=>it.product.id !== id);
+      save();
+    });
+  }
+
+  // actions
+  function addToCart(productId){
+    const product = state.products.find(p=>p.id===productId); if(!product) return;
+    const idx = state.cart.findIndex(i=>i.product.id===product.id);
+    if(idx===-1) state.cart.unshift({product,qty:1});
+    else state.cart[idx].qty++;
+    save();
+  }
+
+  function clearCart(){ state.cart=[]; el('notes').value=''; discountEl.value=0; save(); }
+
+  function checkout(){
+    if(!state.cart.length){ alert('El carrito está vacío'); return; }
+    const subtotal = state.cart.reduce((s,it)=>s + it.product.price*it.qty,0);
+    const disc = Number(discountEl.value)||0; const discAmt = subtotal * disc / 100;
+    const total = subtotal - discAmt;
+    const sale = { id:uid(), date:new Date().toISOString(), items:state.cart, subtotal, discount:disc, total, method:methodEl.value, notes: notesEl.value||'' };
+    state.sales.unshift(sale);
+    save();
+    printTicket(sale);
+    alert(`Venta registrada — Total: $${num(total)}`);
+  }
+
+  function printTicket(sale){
+    const w = window.open('','_blank','width=400,height=600');
+    const html = `
+      <html><head><title>Ticket</title><style>body{font-family:monospace;padding:12px}h2{text-align:center}</style></head>
+      <body>
+        <h2>Administración de Negocios - Ticket</h2>
+        <div>${new Date(sale.date).toLocaleString()}</div>
+        <hr/>
+        ${sale.items.map(it=>`<div style="display:flex;justify-content:space-between"><div>${escape(it.product.name)} x${it.qty}</div><div>$${num(it.product.price*it.qty)}</div></div>`).join('')}
+        <hr/>
+        <div style="display:flex;justify-content:space-between"><div>Subtotal</div><div>$${num(sale.subtotal)}</div></div>
+        <div style="display:flex;justify-content:space-between"><div>Descuento (${sale.discount}%)</div><div>-$${num((sale.subtotal * sale.discount)/100)}</div></div>
+        <div style="display:flex;justify-content:space-between;font-weight:800"><div>Total</div><div>$${num(sale.total)}</div></div>
+        <div style="text-align:center;margin-top:12px">Gracias por su preferencia</div>
+      </body></html>`;
+    w.document.write(html); w.document.close(); setTimeout(()=>w.print(),200);
+  }
+
+  function exportSalesCSV(){
+    if(!state.sales.length){ alert('No hay ventas para exportar'); return; }
+    const rows = [['id','date','items','subtotal','discount','total','method','notes']];
+    state.sales.forEach(s=> rows.push([s.id,s.date, s.items.map(it=>`${it.product.name}x${it.qty}`).join('|'), s.subtotal, s.discount, s.total, s.method, (s.notes||'')]));
+    const csv = rows.map(r=> r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\\n');
+    const blob = new Blob([csv],{type:'text/csv;charset=utf-8;'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'ventas_cafeteria.csv'; a.click();
+  }
+
+  function num(n){ return Number(n).toLocaleString('es-MX',{maximumFractionDigits:2}); }
+  function escape(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  function totalToday(){
+    const t = new Date().toISOString().slice(0,10);
+    return state.sales.filter(s=> s.date.slice(0,10)===t).reduce((sum,s)=>sum+s.total,0);
+  }
+
+  // events
+  document.addEventListener('click',function(e){
+    if(e.target.matches('#clear')){ if(confirm('Limpiar ticket?')) clearCart(); }
+    if(e.target.matches('#pay')){ checkout(); }
+    if(e.target.matches('#openManager')){ document.getElementById('manager').style.display='block'; renderManager(); }
+    if(e.target.matches('#closeManager')){ document.getElementById('manager').style.display='none'; }
+    if(e.target.matches('#resetData')){ if(confirm('Reiniciar todos los datos (productos, ventas)?')) { localStorage.removeItem(LS_KEY); load(); save(); } }
+    if(e.target.matches('#exportCSV')) exportSalesCSV();
+  });
+
+  // manager form
+  document.getElementById('pmForm').onsubmit = function(e){
+    e.preventDefault();
+    const id = el('pId').value;
+    const name = el('pName').value.trim(); const price = Number(el('pPrice').value)||0; const cat = el('pCat').value.trim();
+    if(!name || price<=0){ alert('Nombre y precio válidos'); return; }
+    if(id){
+      const p = state.products.find(x=>x.id===id); p.name=name; p.price=price; p.category=cat; save();
+    } else {
+      state.products.unshift({id:uid(),name,price,category:cat}); save();
+    }
+    el('pName').value=''; el('pPrice').value=''; el('pCat').value=''; el('pId').value='';
+    renderManager();
+  };
+  el('newProd').onclick = ()=>{ el('pId').value=''; el('pName').value=''; el('pPrice').value=''; el('pCat').value=''; el('pName').focus(); };
+
+  // search/filter handlers
+  searchEl.oninput = ()=> renderProducts();
+  categoryFilterEl.onchange = ()=> renderProducts();
+  el('clearFilters').onclick = ()=>{ searchEl.value=''; categoryFilterEl.value='Todas'; renderProducts(); };
+  el('discount').onchange = ()=> updateTotals();
+  notesEl.onchange = ()=> state.notes = notesEl.value;
+
+  // keyboard shortcuts
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape') { if(confirm('Limpiar ticket?')) clearCart(); }
+    if(e.key.toLowerCase()==='f'){ e.preventDefault(); searchEl.focus(); }
+  });
+
+  // boot
+  load();
+  // ensure categories select populated before render
+  setTimeout(()=>{ renderProducts(); renderCart(); renderManager(); statusEl.innerText='Listo'; updateTotals(); },100);
+
+})();
+</script>
+</body>
+</html>
